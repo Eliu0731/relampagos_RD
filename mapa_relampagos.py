@@ -224,9 +224,14 @@ def preparar(d: dict, formato: str = "vertical", celda_km: float = 2.0, alrededo
     # suavizado ligero (~2 km)
     sigma = max(0.8, SUAVIZADO_KM / celda_km)
     suav = ndimage.gaussian_filter(total, sigma)
-    vals = suav[suav > 0]
-    vmax = float(np.percentile(vals, 99.3)) if len(vals) else 1.0
-    vmax = max(vmax, 1.0)
+    # rango de color con los valores sobre tierra de RD al final del periodo (como el original: lo más bajo
+    # casi negro, lo más alto blanco)
+    m_rd_v = m_rd[L.caja[1]:L.caja[3], L.caja[0]:L.caja[2]] > 0.5
+    vals = ndimage.map_coordinates(suav, gcoord, order=1, mode="nearest")[m_rd_v]
+    vals = vals[vals > 0]
+    vmax = max(float(np.percentile(vals, 99.5)) if len(vals) else 1.0, 1.0)
+    vmin = float(np.percentile(vals, 1.0)) if len(vals) else 0.0
+    vmin = min(vmin, vmax / 4)
 
     # por provincia
     area = prov.geometry.area.values / 1e6
@@ -238,12 +243,12 @@ def preparar(d: dict, formato: str = "vertical", celda_km: float = 2.0, alrededo
 
     paso(0.2, "capas de referencia")
     lim_d = {"rd": rd, "haiti": haiti, "prov": prov}
-    est = capa_estatica(L, d, lim_d, capas, trabajo, celda_km, vmax, titulo, subtitulo, alrededores, fuente)
+    est = capa_estatica(L, d, lim_d, capas, trabajo, celda_km, (vmin, vmax), titulo, subtitulo, alrededores, fuente)
 
     fondo = np.ones((L.H, L.W, 3), np.float32) * (np.array(FONDO, np.float32) / 255)
     otra = np.array(OTRA_TIERRA, np.float32) / 255
     fondo = fondo * (1 - m_ht[..., None]) + otra * m_ht[..., None]
-    return {"L": L, "dia": d["dia"], "celda": celda, "nx": nx, "ny": ny, "gcoord": gcoord, "vmax": vmax, "sigma": sigma,
+    return {"L": L, "dia": d["dia"], "celda": celda, "nx": nx, "ny": ny, "gcoord": gcoord, "vmax": vmax, "vmin": vmin, "sigma": sigma,
             "m_rd": m_rd, "m_ht": m_ht, "fondo": fondo, "estatica": est, "en_rd": en_rd, "pid": pid,
             "x": x, "y": y, "tabla": tabla, "d0": d["d0"], "n_dias": d["n_dias"], "celda_km": celda_km,
             "alrededores": alrededores, "total_rd": int(en_rd.sum()), "cobertura": d.get("cobertura", {}), "fuente": fuente}
@@ -380,7 +385,9 @@ def capa_estatica(L: Lienzo, d, lim, capas, trabajo, celda_km, vmax, titulo, sub
         col = tuple(int(v) for v in (LUT[int(255 * (k + 0.5) / seg)] * 255)) + (255,)
         dr.rectangle([lx + a, ly, lx + b, ly + lh], fill=col)
     fl2 = _f("light", 14 * s)
-    dr.text((lx, ly - 6 * s), "0", font=fl2, fill=(210, 220, 235, 230), anchor="ld")
+    vmin, vmax = vmax
+    dr.text((lx, ly - 6 * s), f"{miles(round(vmin))} o menos" if vmin >= 1 else "0", font=fl2,
+            fill=(210, 220, 235, 230), anchor="ld")
     dr.text((lx + lw, ly - 6 * s), f"{miles(round(vmax))}+", font=fl2, fill=(210, 220, 235, 230), anchor="rd")
     km = f"{celda_km:g}".replace(".", ",")
     dr.text((lx, ly + lh + 8 * s), f"{fuente['unidad']} por celda de {km} km, acumulado", font=fl2,
@@ -560,9 +567,10 @@ class Pintor:
         P = self.P
         a = ndimage.gaussian_filter(self.acum, P["sigma"])
         v = ndimage.map_coordinates(a, P["gcoord"], order=1, mode="nearest")
+        lo, hi = P["vmin"], P["vmax"]
         if self.escala == "log":
-            return np.clip(np.log1p(v) / math.log1p(P["vmax"]), 0, 1)
-        return np.clip(np.sqrt(v / P["vmax"]), 0, 1)
+            return np.clip((np.log1p(v) - math.log1p(lo)) / (math.log1p(hi) - math.log1p(lo)), 0, 1)
+        return np.clip(np.sqrt(np.clip(v - lo, 0, None) / (hi - lo)), 0, 1)
 
     def fotograma(self, k: int, idx=None, brillo_dia: float = 1.0, resumen: float = 0.0) -> Image.Image:
         P, L = self.P, self.L
@@ -570,7 +578,7 @@ class Pintor:
         v = self.campo()
         col = LUT[(v * 255).astype(np.int32)]
         # brillo suave alrededor de las zonas más activas (como el original)
-        halo = ndimage.gaussian_filter(np.clip(v - 0.55, 0, 1) * 2.2, 6 * L.s)[..., None] * 0.35
+        halo = ndimage.gaussian_filter(np.clip(v - 0.7, 0, 1) * 2.5, 6 * L.s)[..., None] * 0.22
         col = np.clip(col + halo * np.array([0.45, 0.75, 1.0], np.float32), 0, 1)
         if P["alrededores"]:
             # fuera de RD, los destellos más tenues
