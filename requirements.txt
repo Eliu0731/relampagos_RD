@@ -1,0 +1,12 @@
+numpy
+pandas
+scipy
+geopandas
+pyogrio
+shapely>=2
+pyproj
+requests
+pillow
+ipywidgets
+h5py
+# y ffmpeg en el sistema
