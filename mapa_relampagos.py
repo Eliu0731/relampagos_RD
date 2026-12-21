@@ -255,18 +255,6 @@ def preparar(d: dict, formato: str = "vertical", celda_km: float = 2.0, alrededo
 
 
 # ============================================================================================= capas fijas
-def _bandera(dr, x, y, w, h):
-    """Bandera civil dominicana (sin escudo): cruz blanca y cuarteles azul y rojo."""
-    azul, rojo = (0, 45, 98, 255), (206, 17, 38, 255)
-    c = w * 0.16
-    dr.rectangle([x, y, x + w, y + h], fill=(255, 255, 255, 255))
-    cw, ch = (w - c) / 2, (h - c) / 2
-    dr.rectangle([x, y, x + cw, y + ch], fill=azul)
-    dr.rectangle([x + cw + c, y, x + w, y + ch], fill=rojo)
-    dr.rectangle([x, y + ch + c, x + cw, y + h], fill=rojo)
-    dr.rectangle([x + cw + c, y + ch + c, x + w, y + h], fill=azul)
-
-
 def _cajas_ocupadas(L: Lienzo):
     """Zonas donde no se ponen etiquetas (títulos, reloj, contador)."""
     W, H, s = L.W, L.H, L.s
@@ -361,8 +349,7 @@ def capa_estatica(L: Lienzo, d, lim, capas, trabajo, celda_km, vmax, titulo, sub
     if t2:
         dr.text((tx, ty + ft * 1.08), t2, font=fT, fill=CIAN + (255,))
     yb = ty + ft * (2.35 if t2 else 1.25)
-    fw, fh = 64 * s, 42 * s
-    _bandera(dr, tx, yb, fw, fh)
+    fw, fh = -22 * s, 42 * s           # sin bandera: el autor va alineado con el título
     fa = _f("regular", 17 * s); fl = _f("light", 14 * s)
     dr.text((tx + fw + 22 * s, yb + 2 * s), "@elisaurysuárez", font=fa, fill=BLANCO + (230,))
     dr.text((tx + fw + 22 * s, yb + 24 * s), "inspirado en Aaron Becker", font=fl, fill=GRIS + (220,))
